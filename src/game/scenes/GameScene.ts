@@ -1,62 +1,108 @@
 import Phaser from "phaser";
-import { act, start, tick, preview, type Action } from "../core/round";
-import { minerals, motion } from "../data/mine";
+import { act, opening, tick, preview, type Action } from "../core/round";
+import { motion } from "../data/mine";
+import {
+  layout,
+  logicalPoint,
+  readInsets,
+  type Layout,
+} from "../platform/viewport";
 import { makeCave } from "../ui/cave";
-import { draw, type Pulse } from "../ui/board";
+import { compose, draw, type Pulse } from "../ui/board";
 import { pointerAction } from "../ui/hud";
 
 export class GameScene extends Phaser.Scene {
-  private round = start();
+  private round = opening();
   private accumulator = 0;
   private cave = makeCave();
   private surface!: Phaser.Textures.CanvasTexture;
+  private board = document.createElement("canvas");
+  private view!: Layout;
   private pulse?: Pulse;
   private skipDelta = false;
 
   create() {
-    this.surface = this.textures.createCanvas("board", 360, 640)!;
-    this.add.image(0, 0, "board").setOrigin(0);
+    this.board.width = 360;
+    this.board.height = 640;
+    this.surface = this.textures.createCanvas(
+      "board",
+      this.scale.width,
+      this.scale.height,
+    )!;
+    const image = this.add.image(0, 0, "board").setOrigin(0);
+    const resize = () => {
+      const { width, height } = this.scale;
+      if (!width || !height) return;
+      this.view = layout(width, height, readInsets(width, height));
+      this.surface.setSize(width, height);
+      image.setSizeToFrame();
+      this.paint();
+    };
+    this.scale.on(Phaser.Scale.Events.RESIZE, resize);
+    const refresh = () => {
+      // 旋转时宿主先更新容器。先读新边界，再让 Phaser 同步画布与输入矩阵。
+      this.scale.getParentBounds();
+      this.scale.refresh();
+    };
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       if (!pointer.leftButtonDown()) return;
-      const action = pointerAction(this.round, pointer.x, pointer.y);
+      const { x, y } = logicalPoint(
+        this.view,
+        pointer.x,
+        pointer.y,
+        this.round.status !== "playing",
+      );
+      const action = pointerAction(this.round, x, y);
       if (action) this.dispatch(action);
     });
     this.input.keyboard?.on("keydown-SPACE", (e: KeyboardEvent) => {
       if (!e.repeat) this.dispatch("press");
     });
     const pause = () => this.dispatch("pause");
-    this.game.events.on(Phaser.Core.Events.HIDDEN, pause);
-    this.game.events.on(Phaser.Core.Events.BLUR, pause);
+    const events = Phaser.Core.Events;
+    this.game.events.on(events.HIDDEN, pause);
+    this.game.events.on(events.BLUR, pause);
+    this.game.events.on(events.VISIBLE, refresh);
+    this.game.events.on(events.FOCUS, refresh);
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(refresh);
+    observer?.observe(this.game.canvas.parentElement!);
+    window.addEventListener("resize", refresh);
+    window.addEventListener("orientationchange", refresh);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.game.events.off(Phaser.Core.Events.HIDDEN, pause);
-      this.game.events.off(Phaser.Core.Events.BLUR, pause);
+      this.game.events.off(events.HIDDEN, pause);
+      this.game.events.off(events.BLUR, pause);
+      this.game.events.off(events.VISIBLE, refresh);
+      this.game.events.off(events.FOCUS, refresh);
+      observer?.disconnect();
+      window.removeEventListener("resize", refresh);
+      window.removeEventListener("orientationchange", refresh);
+      this.scale.off(Phaser.Scale.Events.RESIZE, resize);
     });
-    this.paint();
+    resize();
   }
 
   private dispatch(action: Action) {
     const before = this.round;
     this.round = act(before, action);
     if (this.round === before) return;
-    if (action === "resume" || action === "restart") {
+    if (action === "resume" || action === "restart" || action === "confirm") {
       this.accumulator = 0;
       this.skipDelta = true;
     }
     if (action === "restart") this.pulse = undefined;
     if (action === "press" && before.hook.phase === "haul") {
-      this.pulse = {
-        at: before.hook.tip,
-        radius: minerals[before.hook.cargo.kind].blast,
-        value: preview(before)!.shock.value,
-        age: 0,
-      };
+      const { value, arc, radius } = preview(before)!.shock;
+      this.pulse = { at: before.hook.tip, radius, value, arc, age: 0 };
     }
     this.paint();
   }
 
   update(_time: number, delta: number) {
     if (this.round.status !== "playing") return;
-    // 只累计活动时间。切回前台时丢弃旧帧，防止暂停期间的时间被补算。
+    // 切回前台后不补算离开时的帧。
     if (this.skipDelta) {
       this.skipDelta = false;
       return;
@@ -84,7 +130,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private paint() {
-    draw(this.surface.context, this.cave, this.round, this.pulse);
+    draw(this.board.getContext("2d")!, this.cave, this.round, this.pulse);
+    compose(this.surface.context, this.board, this.cave, this.round, this.view);
     this.surface.refresh();
   }
 }

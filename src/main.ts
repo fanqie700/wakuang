@@ -7,7 +7,7 @@ new Phaser.Game({
   width: 360,
   height: 640,
   backgroundColor: "#081023",
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  scale: { mode: Phaser.Scale.RESIZE, expandParent: false },
   scene: GameScene,
   audio: { noAudio: true },
   disableContextMenu: true,

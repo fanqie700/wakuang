@@ -30,3 +30,9 @@
 - Chromium 生产包复测使用移动视口触控、键盘和鼠标。两钩得到 34 + 26 电，重开恢复 0 电 5 钩。另用五次空钩验证失败和重开。检查失焦暂停、继续及窗口缩放。
 - 截图见 [瞄准](screenshots/aim.png)、[震采](screenshots/shock.png)、[通关](screenshots/win.png)、[失败](screenshots/loss.png)。
 - Vite 提示主脚本超过 500 kB。首版包含完整 Phaser，主脚本约 1.22 MB，gzip 约 339 kB。下一步在真机测首屏、弱网和帧耗时，再决定引擎裁剪与缓存方案。当前尚未验证真实 iOS、Android 或 TapTap 宿主。
+
+## Day 02 增量复测
+
+- 使用 pnpm install --frozen-lockfile。新增的 tests/talents.test.ts 和 tests/viewport.test.ts 与原 16 项一起执行，合计 34 项。核对无牌 34、扩腔 52、跳线 44，保价日晶 36、琥珀 28。
+- 浏览器输入依次验证选中、确认后仍有 5 钩、出钩、回程再按、预览与最终电量一致、重开。复测跳过、天赋暂停、失焦恢复和五钩空返。检查 360×640、320×568、390×844 高 DPR、横屏和桌面，另在同一页面连续旋转后点击天赋名。只在测试环境模拟胶囊、缺失方法和抛错。
+- [平台与两种构建说明](TAPTAP.md)　[模拟胶囊截图](screenshots/day02/capsule.png)

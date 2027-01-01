@@ -1,42 +1,16 @@
-import { mine, minerals } from "../data/mine";
+import { deliver } from "../core/reward";
+import { talents } from "../data/talents";
+import { choose, selection } from "./selection";
+import { plate, label } from "./text";
+import { mine } from "../data/mine";
 import { aim, preview, type Action, type Round } from "../core/round";
-import { box, type Pen } from "./pixels";
+import { box, glow, type Pen } from "./pixels";
 
 const gold = "#ffcb50",
   white = "#f6f7ef",
   mint = "#68f7cf",
   pale = "#a5bbd5",
   ink = "#0b1528";
-export function label(
-  c: Pen,
-  x: number,
-  y: number,
-  text: string,
-  size: number,
-  color = white,
-  align: CanvasTextAlign = "center",
-) {
-  c.fillStyle = color;
-  c.font =
-    "bold " + size + 'px "Noto Sans CJK SC","Microsoft YaHei",sans-serif';
-  c.textAlign = align;
-  c.textBaseline = "middle";
-  c.fillText(text, x, y);
-}
-function plate(
-  c: Pen,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  fill: string,
-  shadow: string,
-) {
-  box(c, x + 4, y + 4, w - 8, h, shadow);
-  box(c, x, y + 4, w, h - 4, shadow);
-  box(c, x + 4, y, w - 8, h, fill);
-  box(c, x, y + 4, w, h - 8, fill);
-}
 function bolt(c: Pen, x: number, y: number) {
   for (let i = 0; i < 5; i++) {
     box(c, x + 6 - i, y + i * 2, 7, 2, gold);
@@ -49,6 +23,11 @@ function header(c: Pen, s: Round) {
   plate(c, 16, 12, 43, 25, gold, "#b26525");
   label(c, 38, 24, "1A", 16, ink);
   label(c, 70, 24, "旧月台", 19, white, "left");
+  if (s.talent) {
+    const t = talents[s.talent];
+    plate(c, 146, 11, 52, 24, "#243551", "#162035");
+    label(c, 172, 23, t.name, 14, t.color);
+  }
   label(c, 213, 25, "余钩", 14, pale, "left");
   label(c, 272, 24, String(s.hooks), 23, gold);
   plate(c, 304, 12, 40, 48, "#263957", "#151e37");
@@ -76,7 +55,7 @@ function controls(c: Pen, s: Round) {
           ? h.cargo
           : undefined;
   const direct =
-    p?.direct.value ?? (target ? minerals[target.kind].value : undefined);
+    p?.direct.value ?? (target ? deliver(target, s.talent).value : undefined);
   label(c, 26, 536, "自动运回", 15, pale, "left");
   label(c, 130, 536, direct === undefined ? "—" : "+" + direct, 20, gold);
   box(c, 179, 527, 2, 18, "#334564");
@@ -93,7 +72,7 @@ function controls(c: Pen, s: Round) {
     color,
     p ? "#228975" : active ? "#b45a24" : "#15283f",
   );
-  if (active) {
+  if (active && !s.hint) {
     box(c, 22, 559, 316, 3, "#ffffff83");
     for (let i = 0; i < 3; i++) {
       for (const x of [36, 312]) {
@@ -110,15 +89,38 @@ function controls(c: Pen, s: Round) {
         : target
           ? "回程再点可震采"
           : "出钩中…";
-  label(c, 180, 588, caption, 22, active ? ink : pale);
+  const hint =
+    s.hint === "aim"
+      ? "看准方向，点击出钩"
+      : s.hint === "haul" && (p || target)
+        ? "回程再点一次，震采周围矿物"
+        : "";
+  if (hint) {
+    label(c, 164, 575, caption, 18, active ? ink : pale);
+    label(c, 164, 602, hint, 13, active ? ink : pale);
+    label(c, 311, 588, "跳过", 13, active ? ink : pale);
+  } else label(c, 180, 588, caption, 22, active ? ink : pale);
 }
-function dialog(c: Pen, s: Round) {
+export function dialog(c: Pen, s: Round) {
   const paused = s.status === "paused",
     won = s.status === "won";
-  box(c, 0, 0, 360, 640, "#03091ad9");
+  if (s.status === "selecting") {
+    selection(c, s.selected);
+    return;
+  }
   plate(c, 36, 187, 288, 266, "#162744", "#060d1e");
   box(c, 42, 187, 276, 4, won ? mint : gold);
-  label(c, 180, 225, "1A   /   旧月台", 15, pale);
+  const t = s.talent && talents[s.talent];
+  if (t && paused) {
+    label(c, 180, 213, t.school + "  /  " + t.name, 16, t.color);
+    label(c, 180, 237, t.description, 14, pale);
+  } else label(c, 180, 225, "1A   /   旧月台", 15, pale);
+  if (won)
+    for (const x of [82, 278]) {
+      glow(c, x, 265, 34, "#ffbe42cc");
+      box(c, x - 5, 257, 10, 16, "#ffe272");
+      box(c, x - 3, 259, 6, 10, "#fffbe5");
+    }
   label(
     c,
     180,
@@ -147,7 +149,6 @@ function dialog(c: Pen, s: Round) {
 export function hud(c: Pen, s: Round) {
   header(c, s);
   controls(c, s);
-  if (s.status !== "playing") dialog(c, s);
 }
 
 // 只分发一个动作。信息栏和弹窗背景不允许点击穿透。
@@ -157,6 +158,7 @@ export function pointerAction(
   y: number,
 ): Action | undefined {
   if (x < 0 || x >= 360 || y < 0 || y >= 640) return;
+  if (s.status === "selecting") return choose(x, y, s.selected);
   if (s.status !== "playing") {
     if (x >= 60 && x <= 300 && y >= 342 && y <= 402)
       return s.status === "paused" ? "resume" : "restart";
@@ -164,7 +166,22 @@ export function pointerAction(
       return "restart";
     return;
   }
-  if (y < mine.top) return x >= 296 ? "pause" : undefined;
+  if (y < mine.top)
+    return x >= 296 || (s.talent && x >= 140 && x < 204 && y <= 44)
+      ? "pause"
+      : undefined;
+  if (
+    s.hint &&
+    x >= 284 &&
+    x <= 344 &&
+    y >= 559 &&
+    y <= 623 &&
+    (s.hint === "aim" ||
+      s.hook.phase === "haul" ||
+      s.hook.phase === "snap" ||
+      (s.hook.phase === "extend" && s.hook.flight.ore))
+  )
+    return "skip";
   if (
     y < mine.top + mine.height ||
     (x >= 16 && x <= 344 && y >= 559 && y <= 623)
