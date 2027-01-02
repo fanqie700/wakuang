@@ -1,0 +1,69 @@
+name: 裁月 · 第一幕
+on:
+  push:
+    branches: [main, feature/silk-eclipse-unity-act1]
+    paths: ['SilkEclipse/**', '.github/workflows/silk.yml']
+  pull_request:
+    branches: [main]
+    paths: ['SilkEclipse/**', '.github/workflows/silk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: SilkEclipse
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: C# 战斗回归与导出
+        run: |
+          dotnet --version
+          dotnet run --project Tools/Rules > "$RUNNER_TEMP/rules.log" 2>&1 || {
+            tail -10 "$RUNNER_TEMP/rules.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          cat "$RUNNER_TEMP/rules.log"
+      - name: 检查浏览器脚本语法
+        run: |
+          node --check Build/game.js
+      - name: 生成离线试玩及 Unity 工程，核对资源
+        run: |
+          python Tools/package.py
+          python Tools/verify.py
+      - name: 断网通关与截图
+        run: |
+          pip install playwright==1.55.0
+          python -m playwright install --only-shell chromium
+          python Tools/browser_test.py > "$RUNNER_TEMP/browser.log" 2>&1 || {
+            tail -8 "$RUNNER_TEMP/browser.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          cat "$RUNNER_TEMP/browser.log"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: SilkEclipse-Browser-Shots
+          path: SilkEclipse/Build/Shots/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SilkEclipse-Offline-HTML
+          path: SilkEclipse/Build/SilkEclipse.html
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SilkEclipse-Unity-Source
+          path: SilkEclipse/Build/SilkEclipse-Unity.zip
+          if-no-files-found: error
