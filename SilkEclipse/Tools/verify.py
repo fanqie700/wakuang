@@ -33,7 +33,7 @@ assert html.count("data:image/png;base64,") == 6 and "data:audio/mpeg;base64," i
 with zipfile.ZipFile("Build/SilkEclipse-Unity.zip") as archive:
     assert archive.testzip() is None
     for p in [*Path("Assets").rglob("*"), Path("Tools/Rules/Rules.csproj"),
-              Path("ProjectSettings/ProjectVersion.txt"), Path("README.md"), Path("Packages/manifest.json")]:
+              Path("ProjectSettings/ProjectVersion.txt"), Path("README.md"), Path("global.json"), Path("Packages/manifest.json")]:
         if not p.is_dir():
             assert archive.read("SilkEclipse/" + str(p)) == p.read_bytes(), p
     assert all(not {"Library", "bin", "obj", "Build", ".git"}.intersection(Path(f).parts)

@@ -28,7 +28,7 @@ license_text=markup.escape(Path("Documentation/FontLicense.txt").read_text()).re
 dest.write_text(html.replace("</html>", '<template id="font-license">'+license_text+'</template></html>'))
 print(dest,dest.stat().st_size)
 with zipfile.ZipFile('Build/SilkEclipse-Unity.zip','w',zipfile.ZIP_DEFLATED) as z:
-    for d in ['Assets','ProjectSettings','Packages','Documentation','Tools','Preview','README.md','.gitignore']:
+    for d in ['Assets','ProjectSettings','Packages','Documentation','Tools','Preview','README.md','global.json','.gitignore']:
         for p in ([Path(d)] if Path(d).is_file() else sorted(Path(d).rglob('*'))):
             if p.is_file() and not set(p.parts).intersection(['obj','bin','__pycache__']):
                 z.write(p,'SilkEclipse/'+str(p))
