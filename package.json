@@ -1,0 +1,32 @@
+{
+  "name": "gouxia-youguang",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "pnpm typecheck && vite build --base=./ --target=es2018",
+    "preview": "vite preview",
+    "build:offline": "node scripts/offline.mjs",
+    "pack:h5": "python3 scripts/h5.py",
+    "build:h5": "pnpm build && pnpm pack:h5",
+    "play": "vite preview --host 0.0.0.0 --port 4173 --strictPort",
+    "tap:check": "taptap-cli development check --runtime h5 --region cn --dir ./src --json",
+    "tap:build": "taptap-cli development build check ./dist --json",
+    "tap:preview": "taptap-cli development preview start ./dist --mode web --headless --port 4193",
+    "tap:inspect": "taptap-cli development preview inspect --device iphone-15-pro --orientation portrait --port 4193",
+    "tap:logs": "taptap-cli development preview logs --level error,exception --lines 50 --port 4193"
+  },
+  "dependencies": {
+    "phaser": "3.90.0"
+  },
+  "devDependencies": {
+    "@taptap/cli": "2026.12.31",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.1",
+    "vitest": "4.0.18"
+  }
+}
