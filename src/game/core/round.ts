@@ -1,18 +1,31 @@
 import { cards, type Talent } from "../data/talents";
-import { level1A, mine, motion, type Ore } from "../data/mine";
+import { level1A, motion, stations, type Ore } from "../data/mine";
 import { trace } from "./collision";
 import { advance, swingAngle, type Hook } from "./hook";
-import { blast, deliver, type Reward } from "./reward";
+import { blast, deliver, type Buffs, type Reward } from "./reward";
+import { deal, replacement, terrain, type Seeds } from "./route";
 
 export type Round = Readonly<{
   status: "selecting" | "playing" | "paused" | "won" | "lost";
   selected?: Talent;
   talent?: Talent;
+  held: readonly Talent[];
+  choices: readonly Talent[];
+  seeds: Seeds;
+  stage: number;
+  map: string;
+  mirror: boolean;
+  parts: number;
+  refreshed: boolean;
+  buffs: Buffs;
+  last?: Reward;
   hint?: "aim" | "haul";
   elapsed: number;
   hook: Hook;
   ores: readonly Ore[];
   energy: number;
+  left: number;
+  right: number;
   hooks: number;
 }>;
 export function start(): Round {
@@ -22,60 +35,127 @@ export function start(): Round {
     hook: { phase: "swing" },
     ores: level1A,
     energy: 0,
-    hooks: mine.hooks,
+    left: 0,
+    right: 0,
+    hooks: 5,
+    stage: 0,
+    map: "1A",
+    mirror: false,
+    parts: 1,
+    refreshed: false,
+    buffs: {},
+    held: [],
+    choices: cards,
+    seeds: { mapSeed: 0, dealSeed: 0, first: true },
   };
 }
-// 保留 start() 作为无牌规则基线，正式入口必须先选牌再确认。
-export function opening(): Round {
-  return { ...start(), status: "selecting" };
+export function opening(seeds = start().seeds): Round {
+  return { ...start(), ...terrain(seeds, 0), seeds, status: "selecting" };
+}
+export function bonus(s: Round) {
+  return s.stage < 3 && s.status === "won"
+    ? Math.min(
+        5 - s.parts,
+        1 + Number(s.energy >= stations[s.stage].target + 12),
+      )
+    : 0;
+}
+export function nextStation(s: Round): Round {
+  if (s.status !== "won" || s.stage === 3) return s;
+  const stage = s.stage + 1;
+  return {
+    ...start(),
+    ...terrain(s.seeds, stage),
+    stage,
+    seeds: s.seeds,
+    status: "selecting",
+    held: s.held,
+    choices: deal(s.held, s.seeds.dealSeed),
+    parts: s.parts + bonus(s),
+    hooks: stations[stage].hooks,
+  };
+}
+export function refresh(s: Round, slot: number): Round {
+  const t = replacement(s, slot);
+  if (s.status !== "selecting" || !t) return s;
+  const choices = [...s.choices];
+  choices[slot] = t;
+  return {
+    ...s,
+    choices,
+    parts: s.parts - 2,
+    refreshed: true,
+    selected: s.selected === s.choices[slot] ? undefined : s.selected,
+  };
 }
 export function aim(s: Round) {
   return trace(swingAngle(s.elapsed), s.ores);
 }
+export function direct(s: Round, o: Ore) {
+  return deliver(o, s.held, s.ores, s.buffs);
+}
 export function preview(s: Round) {
   const h = s.hook;
-  return h.phase === "haul"
-    ? {
-        direct: deliver(h.cargo, s.talent),
-        shock: blast(h.cargo, h.tip, s.ores, s.talent),
-      }
-    : undefined;
+  if (h.phase === "haul")
+    return {
+      direct: direct(s, h.cargo),
+      shock: blast(h.cargo, h.tip, s.ores, s.held, s.buffs),
+    };
 }
-function credit(s: Round, reward: Reward): Round {
-  const ids = new Set(reward.collected.map((o) => o.id));
+export function credit(s: Round, last: Reward): Round {
+  const ids = new Set(last.collected.map((o) => o.id));
   return {
     ...s,
-    energy: s.energy + reward.value,
+    last,
+    buffs: last.next,
+    energy: s.energy + last.value,
+    left: s.left + last.left,
+    right: s.right + last.right,
     ores: s.ores.filter((o) => !ids.has(o.id)),
   };
 }
-function finish(s: Round): Round {
-  // 所有回程结束才判胜负，最后一钩仍有机会达标。
-  const status =
-    s.energy >= mine.target
-      ? "won"
-      : s.hooks === 0 || !s.ores.length
-        ? "lost"
-        : "playing";
-  return { ...s, status };
+export function finish(s: Round): Round {
+  const target = stations[s.stage].target;
+  const won =
+    s.stage === 3 ? s.left >= target && s.right >= target : s.energy >= target;
+  return {
+    ...s,
+    status: won ? "won" : s.hooks === 0 || !s.ores.length ? "lost" : "playing",
+  };
 }
 export type Action =
+  | "home"
+  | "map"
+  | "refresh"
+  | "new"
   | Talent
   | "confirm"
   | "skip"
   | "press"
   | "pause"
   | "resume"
-  | "restart";
+  | "restart"
+  | "next";
 export function act(s: Round, action: Action): Round {
   if (action === "restart")
-    return s.talent || s.status === "selecting" ? opening() : start();
+    return s.held.length || s.status === "selecting"
+      ? opening(s.seeds)
+      : start();
+  if (action === "next") return nextStation(s);
+  if (action === "refresh") return refresh(s, s.choices.indexOf(s.selected!));
   if (s.status === "selecting") {
     if (action === "confirm" && s.selected)
-      return { ...start(), talent: s.selected, hint: "aim" };
-    const selected = cards.find((card) => card === action);
-    if (selected) return { ...s, selected };
-    return s;
+      return {
+        ...s,
+        status: "playing",
+        talent: s.selected,
+        held: [...s.held, s.selected],
+        selected: undefined,
+        choices: [],
+        hint: s.stage === 0 ? "aim" : undefined,
+      };
+    const selected = s.choices.find((t) => t === action);
+    return selected ? { ...s, selected } : s;
   }
   if (s.status === "paused" && action === "resume")
     return { ...s, status: "playing" };
@@ -83,19 +163,16 @@ export function act(s: Round, action: Action): Round {
   if (action === "pause") return { ...s, status: "paused" };
   if (action === "skip") return { ...s, hint: undefined };
   if (action !== "press") return s;
-  if (s.hook.phase === "swing") {
+  if (s.hook.phase === "swing")
     return {
       ...s,
       hooks: s.hooks - 1,
       hint: s.hint === "aim" ? "haul" : s.hint,
       hook: { phase: "extend", flight: aim(s), distance: 0 },
     };
-  }
   if (s.hook.phase === "haul") {
-    const result = preview(s)!;
-    // 起爆当下入账并切为空返，后续点击无法再次消费主货。
     return {
-      ...credit(s, result.shock),
+      ...credit(s, preview(s)!.shock),
       hint: undefined,
       hook: { phase: "empty", tip: s.hook.tip },
     };
@@ -107,14 +184,30 @@ export function tick(s: Round): Round {
   const prev = s.hook;
   if (prev.phase === "swing") return { ...s, elapsed: s.elapsed + motion.step };
   const hook = advance(prev, motion.step);
-  if (prev.phase === "extend" && hook.phase === "snap") {
+  if (prev.phase === "extend" && hook.phase === "snap")
     return { ...s, hook, ores: s.ores.filter((o) => o.id !== hook.cargo.id) };
+  // 未命中才触发备索，震采后的空索已经结算过，不能再扣除跨钩状态。
+  if (prev.phase === "extend" && hook.phase === "empty") {
+    const refund = s.held.includes("U1") && !s.buffs.spareUsed;
+    const buffs = {
+      ...s.buffs,
+      charged: false,
+      gear: false,
+      spareUsed: s.buffs.spareUsed || refund,
+    };
+    return {
+      ...s,
+      hook,
+      hooks: s.hooks + Number(refund),
+      buffs,
+      last: { value: 0, left: 0, right: 0, next: buffs, collected: [] },
+    };
   }
   const next = { ...s, hook };
   if (hook.phase !== "swing") return next;
   return finish(
     prev.phase === "haul"
-      ? credit({ ...next, hint: undefined }, deliver(prev.cargo, s.talent))
+      ? credit({ ...next, hint: undefined }, direct(s, prev.cargo))
       : next,
   );
 }

@@ -7,7 +7,7 @@
     "dev": "vite",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "pnpm typecheck && vite build --base=./",
+    "build": "pnpm typecheck && vite build --base=./ --target=es2018",
     "preview": "vite preview",
     "build:offline": "node scripts/offline.mjs",
     "pack:h5": "python3 scripts/h5.py",

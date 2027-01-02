@@ -15,9 +15,17 @@ for ref in refs:
     if not re.fullmatch(r'\./assets/[\w.-]+\.(js|css)', ref):
         raise ValueError(f'不支持的入口路径 {ref}')
     files.add(ref[2:])
-if len(files) < 2 or files != {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}:
+# 背景由 Vite 在入口脚本中按相对路径寻址，保留白名单和全目录一致性校验。
+scripts = [root / name for name in files if name.endswith('.js')]
+images = set()
+for script in scripts:
+    images.update(re.findall(r'station-night-[\w-]+\.png', script.read_text(encoding='utf-8')))
+if len(images) != 1:
+    raise ValueError('缺少首页背景或引用不唯一')
+files.update('assets/' + image for image in images)
+if len(files) < 3 or files != {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}:
     raise ValueError('构建文件与当前单入口资源清单不一致')
-target = Path('release/wakuang-day02-h5.zip')
+target = Path('release/wakuang-mvp-h5.zip')
 target.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED) as package:
     for name in sorted(files):

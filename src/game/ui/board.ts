@@ -1,8 +1,9 @@
-import { mine, minerals, type Point } from "../data/mine";
+import type { Lesson } from "../core/lesson";
+import { mine, minerals, type Ore, type Point } from "../data/mine";
 import { aim, preview, type Round } from "../core/round";
 import { position, swingAngle } from "../core/hook";
 import { box, claw, glow, ore, type Pen } from "./pixels";
-import { hud, dialog } from "./hud";
+import { hud } from "./hud";
 import { label } from "./text";
 import type { Arc } from "../core/reward";
 import type { Layout, Region } from "../platform/viewport";
@@ -51,13 +52,77 @@ export type Pulse = {
   radius: number;
 };
 
-export function draw(c: Pen, cave: HTMLCanvasElement, s: Round, pulse?: Pulse) {
+type Tag = Point & { w: number };
+const tagCache = new WeakMap<readonly Ore[], Map<number, Tag>>();
+// 标签优先放下方。密集矿群按矿心和已排标签避让，列表未变化时复用结果。
+export function priceTags(ores: readonly Ore[]) {
+  const cached = tagCache.get(ores);
+  if (cached) return cached;
+  const tags = new Map<number, Tag>();
+  for (const o of ores) {
+    const w = o.kind === "R" ? 50 : 28;
+    const offsets = [
+      [0, 29],
+      [0, -29],
+      [w / 2 + 21, 0],
+      [-w / 2 - 21, 0],
+      [23, 28],
+      [-23, 28],
+      [23, -28],
+      [-23, -28],
+    ];
+    const options = offsets.map(([dx, dy]) => ({
+      x: o.x + dx,
+      y: o.y + dy,
+      w,
+    }));
+    const free = options.find(
+      ({ x, y }) =>
+        x > w / 2 &&
+        x < 360 - w / 2 &&
+        y >= 89 &&
+        y <= 419 &&
+        !ores.some(
+          (m) => Math.abs(m.x - x) < w / 2 + 17 && Math.abs(m.y - y) < 26,
+        ) &&
+        ![...tags.values()].some(
+          (t) =>
+            Math.abs(t.x - x) < (w + t.w) / 2 + 2 && Math.abs(t.y - y) < 20,
+        ),
+    );
+    tags.set(o.id, free ?? options[0]);
+  }
+  tagCache.set(ores, tags);
+  return tags;
+}
+export function draw(
+  c: Pen,
+  cave: HTMLCanvasElement,
+  s: Round,
+  pulse?: Pulse,
+  lesson?: Lesson,
+) {
   c.save();
   c.translate(0, mine.top);
   c.beginPath();
   c.rect(0, 0, mine.width, mine.height);
   c.clip();
   c.drawImage(cave, 0, 0);
+  if (s.stage === 3) {
+    box(c, 179, 32, 2, 392, "#81e9f333");
+    label(c, 38, 45, "左灯", 14, "#b9e7ee");
+    label(c, 322, 45, "右灯", 14, "#b9e7ee");
+  }
+  const buffs = [
+    s.buffs.gear ? "换挡 +20" : "",
+    s.buffs.charged ? "蓄电 +10" : "",
+    s.held.includes("U3") && !s.buffs.blasted ? "底火 +16" : "",
+  ].filter(Boolean);
+  buffs.forEach((text, i) => {
+    const x = [44, 316, 107][i];
+    box(c, x - 30, 61, 60, 18, "#071329d9");
+    label(c, x, 70, text, 12, "#ffd976");
+  });
   const h = s.hook,
     tip = position(h);
   const flight =
@@ -75,23 +140,30 @@ export function draw(c: Pen, cave: HTMLCanvasElement, s: Round, pulse?: Pulse) {
     c.setLineDash([6, 4]);
     c.lineWidth = 2;
     c.stroke();
+    if (shock.echo && h.phase === "haul") {
+      c.beginPath();
+      c.arc(h.cargo.x, h.cargo.y, shock.echo, 0, Math.PI * 2);
+      c.strokeStyle = "#ffb463";
+      c.stroke();
+    }
     c.setLineDash([]);
   }
+  const tags = priceTags(s.ores);
   for (const item of s.ores) {
     const { x, y, kind } = item;
-    const lit = selected.includes(item);
+    const lit = selected.some((o) => o.id === item.id);
     if (lit) {
       glow(c, x, y, 40, "#52ffca66");
       frame(c, item, minerals[kind].radius + 6);
     }
     ore(c, x, y, kind);
     const value = minerals[kind].value;
-    const w = value ? 28 : 50;
-    box(c, x - w / 2, y + 21, w, 18, "#070e22db");
+    const tag = tags.get(item.id)!;
+    box(c, tag.x - tag.w / 2, tag.y - 8, tag.w, 18, "#070e22db");
     label(
       c,
-      x,
-      y + 29,
+      tag.x,
+      tag.y,
       value ? String(value) : "废石 0",
       13,
       lit ? "#79ffdb" : "#e7ecff",
@@ -137,49 +209,14 @@ export function draw(c: Pen, cave: HTMLCanvasElement, s: Round, pulse?: Pulse) {
     );
   }
   c.restore();
-  hud(c, s);
+  hud(c, s, lesson);
 }
 
 // 矿区和控件分层合成。窄屏优先让控件避开系统菜单，空余区域延展洞壁。
-export function compose(
-  c: Pen,
-  board: HTMLCanvasElement,
-  cave: HTMLCanvasElement,
-  s: Round,
-  v: Layout,
-) {
-  const { width, height } = c.canvas;
-  c.imageSmoothingEnabled = false;
-  box(c, 0, 0, width, height, "#0a1327");
-  const tile = 128;
-  for (let x = 0; x < width; x += tile)
-    for (let y = 0; y < height; y += tile) {
-      c.drawImage(cave, 0, 116, 64, 64, x, y, tile, tile);
-    }
-  box(c, 0, 0, width, height, "#040d20aa");
+export function compose(c: Pen, board: HTMLCanvasElement, v: Layout) {
   const slice = (r: Region, start: number, h: number) =>
     c.drawImage(board, 0, start, 360, h, r.x, r.y, 360 * r.scale, h * r.scale);
-  if (s.status === "selecting") {
-    const { x, y, scale } = v.panel;
-    c.drawImage(cave, x, y + 40 * scale, 360 * scale, 430 * scale);
-  } else {
-    slice(v.field, 80, 430);
-    slice(v.header, 0, 80);
-    slice(v.controls, 510, 130);
-  }
-  if (s.status !== "playing") {
-    box(
-      c,
-      0,
-      0,
-      width,
-      height,
-      s.status === "selecting" ? "#02091b84" : "#03091ad9",
-    );
-    c.save();
-    c.translate(v.panel.x, v.panel.y);
-    c.scale(v.panel.scale, v.panel.scale);
-    dialog(c, s);
-    c.restore();
-  }
+  slice(v.field, 80, 430);
+  slice(v.header, 0, 80);
+  slice(v.controls, 510, 130);
 }

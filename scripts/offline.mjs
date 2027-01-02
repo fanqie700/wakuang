@@ -7,6 +7,7 @@ const out = await build({
   publicDir: false,
   build: {
     write: false,
+    target: "es2018",
     assetsInlineLimit: Infinity,
     rollupOptions: {
       input: "src/main.ts",
@@ -21,11 +22,13 @@ if (
 )
   throw Error("离线版出现非内联资源");
 const code = out.output[0].code.replace(/<\/script/gi, "<\\/script");
+if (!code.includes("data:image/png;base64,"))
+  throw Error("离线版未内联首页背景");
 const template = await readFile("index.html", "utf8");
 const entry = '<script type="module" src="./src/main.ts"></script>';
 if (!template.includes(entry)) throw Error("找不到入口");
 await mkdir("release", { recursive: true });
 await writeFile(
-  "release/wakuang-day02.html",
+  "release/wakuang-mvp.html",
   template.replace(entry, () => `<script>${code}</script>`),
 );

@@ -26,11 +26,11 @@ jobs:
       - run: pnpm pack:h5
       - uses: actions/upload-artifact@v4
         with:
-          name: wakuang-day02-offline-${{ github.sha }}
-          path: release/wakuang-day02.html
+          name: wakuang-mvp-offline-${{ github.sha }}
+          path: release/wakuang-mvp.html
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: wakuang-day02-h5-${{ github.sha }}
-          path: release/wakuang-day02-h5.zip
+          name: wakuang-mvp-h5-${{ github.sha }}
+          path: release/wakuang-mvp-h5.zip
           if-no-files-found: error
